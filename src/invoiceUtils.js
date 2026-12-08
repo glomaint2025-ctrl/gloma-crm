@@ -80,6 +80,15 @@ export function calcTotals({ items = [], discount = 0, tax_rate = 0, advance_pai
   return { subtotal, discountAmount, taxAmount, total, advance, balance };
 }
 
+// Quotations often list alternative packages, where one summed total is misleading, so they
+// print without a total unless it is switched on. The choice is saved on the line items so
+// it needs no extra database column. Invoices always show their total.
+export function showsTotal(doc) {
+  if (doc.doc_type !== 'Quotation') return true;
+  if (typeof doc.show_total === 'boolean') return doc.show_total;
+  return (doc.items || []).some(item => item.show_total);
+}
+
 export function formatMoney(value) {
   return (Number(value) || 0).toLocaleString('en-US', {
     minimumFractionDigits: 2,

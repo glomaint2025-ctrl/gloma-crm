@@ -28,7 +28,8 @@ import {
   SHEET_TOGGLES,
   resolveSheetText,
   calcTotals,
-  formatMoney
+  formatMoney,
+  showsTotal
 } from '../invoiceUtils';
 
 const SHEET_WIDTH = 794;
@@ -100,6 +101,7 @@ function buildBlankForm(docType, existingDocs, createdBy) {
     advance_paid: '',
     notes: config.defaultNotes,
     custom: {},
+    show_total: false,
     created_by: createdBy
   };
 }
@@ -107,6 +109,14 @@ function buildBlankForm(docType, existingDocs, createdBy) {
 function docToForm(doc) {
   return {
     ...doc,
+    // Empty optional text is saved as null; the inputs and handleSave need strings.
+    service_title: doc.service_title || '',
+    service_period: doc.service_period || '',
+    client_name: doc.client_name || '',
+    client_address: doc.client_address || '',
+    client_contact_person: doc.client_contact_person || '',
+    client_contact: doc.client_contact || '',
+    notes: doc.notes || '',
     client_choice: doc.client_id || ONE_TIME_CLIENT,
     due_date: doc.due_date ? String(doc.due_date).substring(0, 10) : '',
     issue_date: doc.issue_date ? String(doc.issue_date).substring(0, 10) : todayISO(),
@@ -114,6 +124,7 @@ function docToForm(doc) {
     discount: doc.discount || '',
     tax_rate: doc.tax_rate || '',
     advance_paid: doc.advance_paid || '',
+    show_total: (doc.items || []).some(item => item.show_total),
     custom: {}
   };
 }
@@ -304,7 +315,8 @@ export default function Invoices({
         description: item.description.trim(),
         details: (item.details || '').trim(),
         qty: Number(item.qty) || 1,
-        unit_price: Number(item.unit_price) || 0
+        unit_price: Number(item.unit_price) || 0,
+        ...(form.doc_type === 'Quotation' && form.show_total ? { show_total: true } : {})
       }));
 
     if (!form.client_name.trim()) {
@@ -926,13 +938,26 @@ export default function Invoices({
                   </button>
                 </details>
 
-                <div style={s.totalsBox}>
-                  <div>Subtotal: <strong>{formatMoney(totals.subtotal)}</strong></div>
-                  {totals.discountAmount > 0 && <div>Discount: <strong>- {formatMoney(totals.discountAmount)}</strong></div>}
-                  {totals.taxAmount > 0 && <div>VAT: <strong>{formatMoney(totals.taxAmount)}</strong></div>}
-                  <div>Total: <strong>LKR {formatMoney(totals.total)}</strong></div>
-                  {totals.advance > 0 && <div>Balance due: <strong>LKR {formatMoney(totals.balance)}</strong></div>}
-                </div>
+                {form.doc_type === 'Quotation' && (
+                  <label style={{ ...s.toggleLabel, fontSize: 'var(--font-size-sm)', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={!!form.show_total}
+                      onChange={(e) => setField('show_total', e.target.checked)}
+                    />
+                    Show total amount on this quotation
+                  </label>
+                )}
+
+                {showsTotal(form) && (
+                  <div style={s.totalsBox}>
+                    <div>Subtotal: <strong>{formatMoney(totals.subtotal)}</strong></div>
+                    {totals.discountAmount > 0 && <div>Discount: <strong>- {formatMoney(totals.discountAmount)}</strong></div>}
+                    {totals.taxAmount > 0 && <div>VAT: <strong>{formatMoney(totals.taxAmount)}</strong></div>}
+                    <div>Total: <strong>LKR {formatMoney(totals.total)}</strong></div>
+                    {totals.advance > 0 && <div>Balance due: <strong>LKR {formatMoney(totals.balance)}</strong></div>}
+                  </div>
+                )}
 
                 {formError && <div style={s.formError}>{formError}</div>}
 

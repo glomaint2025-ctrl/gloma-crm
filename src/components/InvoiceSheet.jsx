@@ -4,7 +4,8 @@ import {
   lineAmount,
   formatMoney,
   formatLongDate,
-  resolveSheetText
+  resolveSheetText,
+  showsTotal
 } from '../invoiceUtils';
 
 // Print-ready A4 layout for quotations and invoices. Border-based design (no dark fills)
@@ -37,8 +38,9 @@ export default function InvoiceSheet({ doc }) {
       ? false
       : items.some(item => Number(item.qty) !== 1);
   const isQuotation = doc.doc_type === 'Quotation';
-  const hasAdvanceRow = totals.advance > 0;
-  const showBreakdown = totals.discountAmount > 0 || totals.taxAmount > 0 || hasAdvanceRow;
+  const showTotal = showsTotal(doc);
+  const hasAdvanceRow = showTotal && totals.advance > 0;
+  const showBreakdown = showTotal && (totals.discountAmount > 0 || totals.taxAmount > 0 || hasAdvanceRow);
   const spanCols = showQtyColumns ? 3 : 1;
 
   return (
@@ -130,23 +132,25 @@ export default function InvoiceSheet({ doc }) {
                 <td style={{ ...s.td, textAlign: 'center' }}>{formatMoney(totals.subtotal)}</td>
               </tr>
             )}
-            {totals.discountAmount > 0 && (
+            {showTotal && totals.discountAmount > 0 && (
               <tr>
                 <td style={{ ...s.td, textAlign: 'right' }} colSpan={spanCols}>{t.discountLabel}</td>
                 <td style={{ ...s.td, textAlign: 'center' }}>- {formatMoney(totals.discountAmount)}</td>
               </tr>
             )}
-            {totals.taxAmount > 0 && (
+            {showTotal && totals.taxAmount > 0 && (
               <tr>
                 <td style={{ ...s.td, textAlign: 'right' }} colSpan={spanCols}>{t.vatLabel}</td>
                 <td style={{ ...s.td, textAlign: 'center' }}>{formatMoney(totals.taxAmount)}</td>
               </tr>
             )}
 
-            <tr style={{ backgroundColor: COLORS.goldSoft }}>
-              <td style={{ ...s.td, ...s.totalCell }} colSpan={spanCols}>{t.totalLabel}</td>
-              <td style={{ ...s.td, ...s.totalCell, textAlign: 'center' }}>{formatMoney(totals.total)}</td>
-            </tr>
+            {showTotal && (
+              <tr style={{ backgroundColor: COLORS.goldSoft }}>
+                <td style={{ ...s.td, ...s.totalCell }} colSpan={spanCols}>{t.totalLabel}</td>
+                <td style={{ ...s.td, ...s.totalCell, textAlign: 'center' }}>{formatMoney(totals.total)}</td>
+              </tr>
+            )}
 
             {hasAdvanceRow && (
               <>
@@ -163,7 +167,7 @@ export default function InvoiceSheet({ doc }) {
           </tbody>
         </table>
 
-        {!custom.hideWords && (
+        {showTotal && !custom.hideWords && (
           <div data-pdf-block="true" style={s.wordsBox}>
             {t.wordsLabel} {t.wordsText}
           </div>
