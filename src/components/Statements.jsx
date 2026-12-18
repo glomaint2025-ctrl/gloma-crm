@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, FileDown, FileSpreadsheet, TrendingUp, TrendingDown, PiggyBank, Percent, Hourglass, AlertTriangle } from 'lucide-react';
-import { supabase } from '../supabaseClient';
+import { supabase, fetchAll } from '../supabaseClient';
 import { COMPANY_PROFILE, calcTotals, formatMoney, formatLongDate } from '../invoiceUtils';
-import { currentMonthKey, shiftMonthKey, monthLabel, runCompanyCost, round2 } from '../payrollUtils';
+import { currentMonthKey, shiftMonthKey, monthLabel, runCompanyCost, round2, toLocalDateStr } from '../payrollUtils';
 import { pdfFileName } from '../pdfExport';
 import { downloadHtmlPdf } from '../letterExport';
 
@@ -85,7 +85,7 @@ function statementHtml({ title, periodLabel, model, monthly }) {
     });
     html += `</tbody></table>`;
   }
-  html += `<p style="margin-top:12px;color:#666;font-size:11px;">Prepared ${esc(formatLongDate(new Date().toISOString().substring(0, 10)))}. Income counts paid invoices (by issue date) and recorded income; expenses are recorded company expenses plus finalized payroll cost.</p>`;
+  html += `<p style="margin-top:12px;color:#666;font-size:11px;">Prepared ${esc(formatLongDate(toLocalDateStr()))}. Income counts paid invoices (by issue date) and recorded income; expenses are recorded company expenses plus finalized payroll cost.</p>`;
   return html;
 }
 
@@ -108,10 +108,10 @@ export default function Statements({ tasks = [], currentUserProfile = {} }) {
     let active = true;
     (async () => {
       const [inv, exp, inc, pay] = await Promise.all([
-        supabase.from('invoices').select('*'),
-        supabase.from('expenses').select('*'),
-        supabase.from('income_entries').select('*'),
-        canSeePayroll ? supabase.from('payroll_runs').select('*') : Promise.resolve({ data: [] })
+        fetchAll('invoices'),
+        fetchAll('expenses'),
+        fetchAll('income_entries'),
+        canSeePayroll ? fetchAll('payroll_runs') : Promise.resolve({ data: [] })
       ]);
       if (!active) return;
       const firstError = inv.error || exp.error || pay.error;

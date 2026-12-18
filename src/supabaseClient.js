@@ -30,9 +30,30 @@ export const checkBackendReachable = async () => {
   }
 };
 
+// Database and login requests give up after this long, so a stalled server shows an error
+// instead of an endless "Loading..." screen. File uploads (storage) are not limited.
+const REQUEST_TIMEOUT_MS = 25000;
+
+export const fetchWithTimeout = (input, init = {}) => {
+  const url = typeof input === 'string' ? input : input?.url || String(input);
+  if (!/\/(rest|auth)\/v1\//.test(url)) return fetch(input, init);
+
+  const controller = new AbortController();
+  // "AbortError" on purpose: supabase-js retries any other failure three times over.
+  const timer = setTimeout(
+    () => controller.abort(new DOMException('The server did not respond in time.', 'AbortError')),
+    REQUEST_TIMEOUT_MS
+  );
+  if (init.signal) {
+    if (init.signal.aborted) controller.abort(init.signal.reason);
+    else init.signal.addEventListener('abort', () => controller.abort(init.signal.reason), { once: true });
+  }
+  return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
+};
+
 // Real Supabase Client
-const realClient = isRealSupabaseConfigured 
-  ? createClient(supabaseUrl, supabaseAnonKey) 
+const realClient = isRealSupabaseConfigured
+  ? createClient(supabaseUrl, supabaseAnonKey, { global: { fetch: fetchWithTimeout } })
   : null;
 
 // ====================================================
@@ -377,3 +398,18 @@ const mockClient = {
 };
 
 export const supabase = isRealSupabaseConfigured ? realClient : mockClient;
+
+// Supabase returns at most 1000 rows per request, so a plain select silently drops the rest
+// once a table grows. This reads the whole table page by page. Resolves to { data, error }.
+const PAGE_SIZE = 1000;
+
+export const fetchAll = async (table) => {
+  if (isUsingMock) return supabase.from(table).select('*');
+  const rows = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase.from(table).select('*').order('id').range(from, from + PAGE_SIZE - 1);
+    if (error) return { data: null, error };
+    rows.push(...data);
+    if (data.length < PAGE_SIZE) return { data: rows, error: null };
+  }
+};

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { CalendarCheck, CheckCircle2, ChevronLeft, ChevronRight, Plus, Info } from 'lucide-react';
-import { supabase } from '../supabaseClient';
+import { supabase, fetchAll } from '../supabaseClient';
 import { splitWorkedMinutes, isHoliday, formatMinutes } from '../workHours';
 import {
   ATTENDANCE_STATUSES,
@@ -69,7 +69,7 @@ export default function AttendanceMark({ timeLogs = [], currentUserProfile = {},
   const load = useCallback(async () => {
     const [emp, mk] = await Promise.all([
       supabase.from('employees').select('*'),
-      supabase.from('attendance_marks').select('*')
+      fetchAll('attendance_marks')
     ]);
     const firstError = [emp, mk].find(r => r.error)?.error;
     setLoadError(firstError ? firstError.message : '');

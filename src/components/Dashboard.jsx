@@ -19,6 +19,7 @@ import {
   Users as UsersIcon
 } from 'lucide-react';
 import { getClosingTime, getHoliday, isHoliday, formatMinutes } from '../workHours';
+import { toLocalDateStr } from '../payrollUtils';
 
 const localTranslations = {
   en: {
@@ -122,7 +123,7 @@ export default function Dashboard({
   // ===== Time clock (Start/Stop work) =====
   const myActiveLog = timeLogs.find(l => l.user_id === currentUserProfile.id && !l.clock_out);
   const activeSessions = timeLogs.filter(l => !l.clock_out);
-  const todayHoliday = getHoliday(new Date().toISOString().split('T')[0]);
+  const todayHoliday = getHoliday(toLocalDateStr());
 
   // Is a still-running session currently outside office hours (past closing, or a holiday)?
   const isSessionAfterHours = (log, nowMs) => {
@@ -205,18 +206,18 @@ export default function Dashboard({
         .select('*')
         .eq('user_id', currentUserProfile.id);
 
-      if (data && data.length > 0) {
-        await supabase
+      const { error } = data && data.length > 0
+        ? await supabase
           .from('user_notes')
           .update({ content: personalNote })
-          .eq('user_id', currentUserProfile.id);
-      } else {
-        await supabase
+          .eq('user_id', currentUserProfile.id)
+        : await supabase
           .from('user_notes')
           .insert({ user_id: currentUserProfile.id, content: personalNote });
-      }
+      if (error) throw error;
     } catch (err) {
       console.error(err);
+      alert(`Your note was not saved: ${err.message}`);
     } finally {
       setSavingNote(false);
     }
@@ -245,7 +246,7 @@ export default function Dashboard({
   const deliveredCount = tasksSource.filter(task => task.status === 'Delivered').length;
   const approvedCount = tasksSource.filter(task => task.status === 'Approved').length;
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = toLocalDateStr();
   const overdueCount = tasksSource.filter(task => {
     if (task.status === 'Delivered') return false;
     return task.due_date && task.due_date < todayStr;

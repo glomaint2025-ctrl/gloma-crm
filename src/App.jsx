@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import { supabase, isUsingMock } from './supabaseClient';
+import { supabase, isUsingMock, fetchAll } from './supabaseClient';
 import Login from './components/Login';
 import Dashboard from './components/Dashboard';
 import Clients from './components/Clients';
@@ -130,6 +130,18 @@ const contentSaveError = (err) => (
     : err?.message
 );
 
+// Supabase reports failures in the result instead of throwing, so writes are checked here and
+// shown to the user rather than silently doing nothing.
+const check = async (request) => {
+  const { error } = await request;
+  if (error) throw error;
+};
+const reportFailure = (action, err) => {
+  console.error(`${action} failed:`, err);
+  alert(`${action} failed: ${err?.message || 'unknown error'}`);
+  return { success: false, error: err?.message };
+};
+
 export default function App() {
   const [sessionUser, setSessionUser] = useState(null);
   const [currentUserProfile, setCurrentUserProfile] = useState(null);
@@ -155,6 +167,8 @@ export default function App() {
   });
   
   const [loading, setLoading] = useState(true);
+  // Set when the server could not be reached while signing in: shows a retry screen.
+  const [connectionError, setConnectionError] = useState('');
 
   // Whether the Gemini key exists on the server (+ masked tail for the Developer). The key itself never reaches the browser.
   const [geminiStatus, setGeminiStatus] = useState({ configured: true, masked: '' });
@@ -166,16 +180,18 @@ export default function App() {
   useEffect(() => {
     const initAuth = async () => {
       try {
-        const { data } = await supabase.auth.getUser();
+        const { data, error } = await supabase.auth.getUser();
         if (data?.user) {
           setSessionUser(data.user);
           await loadUserProfile(data.user.id, data.user.email);
         } else {
+          // A network failure is not a sign-out: offer a retry instead of the login form.
+          if (error?.name === 'AuthRetryableFetchError') setConnectionError(error.message || 'No response');
           setLoading(false);
         }
       } catch (err) {
-        // Backend unreachable: fall through to the login screen instead of an endless spinner.
         console.error('Auth initialisation failed:', err);
+        setConnectionError(err?.message || 'No response');
         setLoading(false);
       }
     };
@@ -222,6 +238,8 @@ export default function App() {
   const timeLogsRef = useRef(timeLogs);
   timeLogsRef.current = timeLogs;
   const clockSyncedDayRef = useRef('');
+  // Never auto-start a session before the existing ones have actually been read.
+  const timeLogsLoadedRef = useRef(false);
 
   useEffect(() => {
     if (loading || !currentUserProfile?.id || currentUserProfile.role === 'Developer') return;
@@ -232,6 +250,7 @@ export default function App() {
     const syncClock = async () => {
       const today = todayStr();
       if (clockSyncedDayRef.current === today) return;
+      if (!timeLogsLoadedRef.current) return;
       if (new Date() < new Date(`${today}T${OFFICE_OPEN_TIME}:00`)) return; // wait for 08:30
       clockSyncedDayRef.current = today;
 
@@ -369,7 +388,10 @@ export default function App() {
         .from('profiles')
         .select('*')
         .eq('id', userId);
-        
+
+      // Never guess the role when the lookup itself failed (server down or timed out).
+      if (error) throw error;
+
       if (data && data.length > 0) {
         setCurrentUserProfile(normalizeProfileRole(data[0]));
       } else {
@@ -393,10 +415,12 @@ export default function App() {
         applyVisualSettings(defaults);
       }
 
+      setConnectionError('');
       loadGeminiStatus();
       await refreshData();
     } catch (err) {
       console.error(err);
+      setConnectionError(err?.message || 'No response');
     } finally {
       setLoading(false);
     }
@@ -415,42 +439,25 @@ export default function App() {
 
   const refreshData = async () => {
     try {
-      // 1. Fetch profiles
-      const { data: pData } = await supabase.from('profiles').select('*');
-      setProfiles((pData || []).map(normalizeProfileRole));
+      const [p, c, t, u, d, logs, inv, plans] = await Promise.all(
+        ['profiles', 'clients', 'tasks', 'daily_updates', 'delivered_work', 'time_logs', 'invoices', 'monthly_plans'].map(fetchAll)
+      );
+      // A failed request keeps what is already on screen instead of blanking the table.
+      const newestFirst = (rows, key) => [...rows].sort((a, b) => String(b[key] || '').localeCompare(String(a[key] || '')));
 
-      // 2. Fetch clients
-      const { data: cData } = await supabase.from('clients').select('*');
-      setClients(cData || []);
-
-      // 3. Fetch tasks
-      const { data: qTasks } = await supabase.from('tasks').select('*');
-      const sortedTasks = (qTasks || []).sort((a,b) => b.last_updated.localeCompare(a.last_updated));
-      setTasks(sortedTasks);
-
-      // 4. Fetch updates
-      const { data: qUpdates } = await supabase.from('daily_updates').select('*');
-      const sortedUpdates = (qUpdates || []).sort((a,b) => b.date.localeCompare(a.date));
-      setDailyUpdates(sortedUpdates);
-
-      // 5. Fetch deliveries
-      const { data: qDeliveries } = await supabase.from('delivered_work').select('*');
-      const sortedDeliveries = (qDeliveries || []).sort((a,b) => b.delivery_date.localeCompare(a.delivery_date));
-      setDeliveredWork(sortedDeliveries);
-
-      // 6. Fetch time clock logs
-      const { data: qTimeLogs } = await supabase.from('time_logs').select('*');
-      const sortedTimeLogs = (qTimeLogs || []).sort((a, b) => (b.clock_in || '').localeCompare(a.clock_in || ''));
-      setTimeLogs(sortedTimeLogs);
-
-      // 7. Billing documents (finance roles only; RLS returns nothing for everyone else)
-      const { data: qInvoices, error: invoicesErr } = await supabase.from('invoices').select('*');
-      setInvoices(qInvoices || []);
-      setInvoicesError(invoicesErr ? invoicesErr.message : '');
-
-      // 8. Monthly content plans
-      const { data: qPlans } = await supabase.from('monthly_plans').select('*');
-      setMonthlyPlans(qPlans || []);
+      if (!p.error) setProfiles((p.data || []).map(normalizeProfileRole));
+      if (!c.error) setClients(c.data || []);
+      if (!t.error) setTasks(newestFirst(t.data || [], 'last_updated'));
+      if (!u.error) setDailyUpdates(newestFirst(u.data || [], 'date'));
+      if (!d.error) setDeliveredWork(newestFirst(d.data || [], 'delivery_date'));
+      if (!logs.error) {
+        setTimeLogs(newestFirst(logs.data || [], 'clock_in'));
+        timeLogsLoadedRef.current = true;
+      }
+      // Billing documents (finance roles only; RLS returns nothing for everyone else)
+      if (!inv.error) setInvoices(inv.data || []);
+      setInvoicesError(inv.error ? inv.error.message : '');
+      if (!plans.error) setMonthlyPlans(plans.data || []);
     } catch (err) {
       console.error('Error fetching tables data:', err);
     }
@@ -474,19 +481,25 @@ export default function App() {
       const targetProfile = profiles.find(p => p.id === profileId);
       const safeRole = guardDeveloperRole(newRole, targetProfile?.email);
 
-      await supabase
+      await check(supabase
         .from('profiles')
         .update({ role: safeRole })
-        .eq('id', profileId);
+        .eq('id', profileId));
 
       await refreshData();
+      return { success: true };
     } catch (err) {
-      console.error('Error updating role:', err);
+      return reportFailure('Updating the role', err);
     }
   };
 
   const handleUpdateProfileDetails = async (profileId, updates) => {
     try {
+      // The browser can only change the signed-in user's own login password.
+      if (updates.password && !isUsingMock && currentUserProfile?.id !== profileId) {
+        return { success: false, error: "Another person's login password cannot be changed from the CRM. Reset it in Supabase > Authentication > Users." };
+      }
+
       const { error } = await supabase
         .from('profiles')
         .update(updates)
@@ -560,6 +573,10 @@ export default function App() {
         });
 
         if (error) throw error;
+        // Supabase answers "success" with no identities when the email is already registered.
+        if (data.user && data.user.identities && data.user.identities.length === 0) {
+          throw new Error('An account with this email already exists.');
+        }
 
         if (data.user) {
           const { error: profileErr } = await supabase
@@ -591,21 +608,22 @@ export default function App() {
 
   const handleSaveGlobalSettings = async (settingsObj) => {
     try {
-      const { data } = await supabase.from('system_settings').select('*');
+      const { data, error } = await supabase.from('system_settings').select('*');
+      if (error) throw error;
       if (data && data.length > 0) {
-        await supabase
+        await check(supabase
           .from('system_settings')
           .update(settingsObj)
-          .eq('id', data[0].id);
+          .eq('id', data[0].id));
       } else {
-        await supabase
+        await check(supabase
           .from('system_settings')
-          .insert(settingsObj);
+          .insert(settingsObj));
       }
       setGlobalSettings(prev => ({ ...prev, ...settingsObj }));
       applyVisualSettings(settingsObj);
     } catch (err) {
-      console.error('Error updating theme settings:', err);
+      reportFailure('Saving the settings', err);
     }
   };
 
@@ -751,10 +769,11 @@ export default function App() {
 
   const handleDeleteTask = async (taskId) => {
     try {
-      await supabase.from('tasks').delete().eq('id', taskId);
+      await check(supabase.from('tasks').delete().eq('id', taskId));
       await refreshData();
+      return { success: true };
     } catch (err) {
-      console.error(err);
+      return reportFailure('Deleting the task', err);
     }
   };
 
@@ -796,10 +815,10 @@ export default function App() {
 
   const handleDeleteUpdate = async (updateId) => {
     try {
-      await supabase.from('daily_updates').delete().eq('id', updateId);
+      await check(supabase.from('daily_updates').delete().eq('id', updateId));
       await refreshData();
     } catch (err) {
-      console.error(err);
+      reportFailure('Deleting the update', err);
     }
   };
 
@@ -808,40 +827,43 @@ export default function App() {
       const existing = deliveryObj.id && deliveredWork.some(d => d.id === deliveryObj.id);
       
       if (existing) {
-        await supabase
+        await check(supabase
           .from('delivered_work')
           .update(deliveryObj)
-          .eq('id', deliveryObj.id);
+          .eq('id', deliveryObj.id));
       } else {
-        await supabase
+        await check(supabase
           .from('delivered_work')
-          .insert(deliveryObj);
+          .insert(deliveryObj));
           
         if (deliveryObj.task_id) {
-          await supabase
+          await check(supabase
             .from('tasks')
             .update({
               status: 'Delivered',
               progress: 1.0,
               final_delivery_link: deliveryObj.final_drive_link,
-              todays_update: `Delivered: ${deliveryObj.deliverable_name}`
+              todays_update: `Delivered: ${deliveryObj.deliverable_name}`,
+              last_updated: new Date().toISOString()
             })
-            .eq('id', deliveryObj.task_id);
+            .eq('id', deliveryObj.task_id));
         }
       }
       
       await refreshData();
+      return { success: true };
     } catch (err) {
-      console.error(err);
+      await refreshData();
+      return reportFailure('Saving the delivery', err);
     }
   };
 
   const handleDeleteDelivery = async (delId) => {
     try {
-      await supabase.from('delivered_work').delete().eq('id', delId);
+      await check(supabase.from('delivered_work').delete().eq('id', delId));
       await refreshData();
     } catch (err) {
-      console.error(err);
+      reportFailure('Deleting the delivery', err);
     }
   };
 
@@ -851,16 +873,16 @@ export default function App() {
     if (alreadyActive) return;
 
     try {
-      await supabase.from('time_logs').insert({
+      await check(supabase.from('time_logs').insert({
         user_id: currentUserProfile.id,
         employee_name: currentUserProfile.full_name,
         work_date: todayStr(),
         clock_in: new Date().toISOString(),
         clock_out: null
-      });
+      }));
       await refreshData();
     } catch (err) {
-      console.error('Clock-in failed:', err);
+      reportFailure('Starting work', err);
     }
   };
 
@@ -875,7 +897,7 @@ export default function App() {
     const { regularMinutes, overtimeMinutes } = splitWorkedMinutes(log.clock_in, clockOutISO, log.work_date, !!log.ot_enabled);
 
     try {
-      await supabase
+      await check(supabase
         .from('time_logs')
         .update({
           clock_out: clockOutISO,
@@ -883,10 +905,10 @@ export default function App() {
           overtime_minutes: overtimeMinutes,
           is_holiday: isHoliday(log.work_date)
         })
-        .eq('id', logId);
+        .eq('id', logId));
       await refreshData();
     } catch (err) {
-      console.error('Clock-out failed:', err);
+      reportFailure('Stopping work', err);
     }
   };
 
@@ -915,15 +937,16 @@ export default function App() {
         for (const t of bulkObj.tasks) {
           const exists = tasks.some(x => x.id === t.id);
           if (exists) {
-            await supabase.from('tasks').update(t).eq('id', t.id);
+            await check(supabase.from('tasks').update(t).eq('id', t.id));
           } else {
-            await supabase.from('tasks').insert(t);
+            await check(supabase.from('tasks').insert(t));
           }
         }
       }
       await refreshData();
     } catch (err) {
-      console.error('Error importing bulk data:', err);
+      reportFailure('Importing the data', err);
+      await refreshData();
     }
   };
 
@@ -939,6 +962,22 @@ export default function App() {
       <div style={styles.loaderContainer}>
         <div style={styles.loaderPrism}></div>
         <div style={styles.loaderText}>LOADING GLOMA CRM...</div>
+      </div>
+    );
+  }
+
+  if (connectionError) {
+    return (
+      <div style={{ ...styles.loaderContainer, padding: '24px', textAlign: 'center' }}>
+        <div style={styles.loaderText}>SERVER NOT RESPONDING</div>
+        <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)', maxWidth: '440px', lineHeight: 1.6 }}>
+          The CRM database did not answer. Check your internet connection and try again. If it keeps happening,
+          tell the Developer: the Supabase project may need a restart.
+        </p>
+        <p style={{ color: 'var(--color-text-muted)', fontSize: 'var(--font-size-xs)', maxWidth: '440px' }}>{connectionError}</p>
+        <button type="button" className="btn-primary" style={{ marginTop: '8px' }} onClick={() => window.location.reload()}>
+          Try again
+        </button>
       </div>
     );
   }

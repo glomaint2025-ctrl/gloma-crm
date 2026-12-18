@@ -17,6 +17,8 @@ import {
   Calendar,
   Tag
 } from 'lucide-react';
+import { toLocalDateStr } from '../payrollUtils';
+import { makeTaskId } from '../contentCalendarUtils';
 
 const localTranslations = {
   en: {
@@ -266,9 +268,8 @@ export default function TaskTracker({
       setPaymentAmount(task.payment_amount != null ? String(task.payment_amount) : '');
     } else {
       setEditingTask(null);
-      const datePart = new Date().toISOString().substring(2, 10).replace(/-/g, '');
-      const randPart = Math.floor(100 + Math.random() * 900);
-      setTaskIdField(`GLM-${datePart}-${randPart}`);
+      // Never reuses an id that another task already has.
+      setTaskIdField(makeTaskId(toLocalDateStr(), new Set(tasks.map(t => t.id))));
       setClientProject('');
       setWorkType('Post');
       setTaskDetail('');
@@ -281,8 +282,8 @@ export default function TaskTracker({
       setBlockersNotes('');
       setWorkFolderLink('');
       setFinalDeliveryLink('');
-      setStartDate(new Date().toISOString().substring(0, 10));
-      setDueDate(new Date(Date.now() + 86400000 * 3).toISOString().substring(0, 10));
+      setStartDate(toLocalDateStr());
+      setDueDate(toLocalDateStr(new Date(Date.now() + 86400000 * 3)));
       setPaymentStatus('Not Paid');
       setPaymentAmount('');
     }
@@ -305,6 +306,10 @@ export default function TaskTracker({
     if (foundProfile) {
       selectedEmpId = foundProfile.id;
       selectedEmpName = foundProfile.full_name;
+    } else if (editingTask && effectiveAssignee && effectiveAssignee === editingTask.employee_id) {
+      // The assignee's profile is hidden from this user: keep them instead of unassigning.
+      selectedEmpId = editingTask.employee_id;
+      selectedEmpName = editingTask.employee_name;
     }
 
     // Resolve client registry link
@@ -331,7 +336,7 @@ export default function TaskTracker({
       blockers_notes: blockersNotes,
       work_folder_link: workFolderLink,
       final_delivery_link: finalDeliveryLink,
-      start_date: startDate || new Date().toISOString().substring(0,10),
+      start_date: startDate || toLocalDateStr(),
       due_date: dueDate,
       payment_status: workType === 'Website' ? paymentStatus : null,
       payment_amount: workType === 'Website' && paymentAmount !== '' ? parseFloat(paymentAmount) : null,
@@ -395,7 +400,11 @@ export default function TaskTracker({
       progress: nextStatus === 'Delivered' ? 1.0 : task.progress
     };
 
-    onSaveTask(updated);
+    const result = await onSaveTask(updated);
+    if (result && result.success === false) {
+      alert(`Could not move the task: ${result.error || 'Unknown error'}`);
+      return;
+    }
 
     // Notify employee about status shift
     if (task.employee_id && task.employee_id !== currentUserProfile.id) {

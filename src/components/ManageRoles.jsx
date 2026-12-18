@@ -129,7 +129,7 @@ export default function ManageRoles({
   // Hide Developer profiles from non-Developer users
   const visibleProfiles = profiles.filter(p => (isDev ? true : p.role !== 'Developer'));
 
-  const handleRoleChange = (profileId, newRole) => {
+  const handleRoleChange = async (profileId, newRole) => {
     if (!isAdminOrDev) {
       alert(t.noAccess);
       return;
@@ -138,8 +138,8 @@ export default function ManageRoles({
       alert('Admin accounts cannot assign the Developer role.');
       return;
     }
-    onUpdateProfileRole(profileId, newRole);
-    alert(t.confirmRoleUpdate);
+    const result = await onUpdateProfileRole(profileId, newRole);
+    if (result?.success !== false) alert(t.confirmRoleUpdate);
   };
 
   const handleCreateMemberSubmit = async (e) => {
@@ -393,12 +393,12 @@ export default function ManageRoles({
                             fontSize: 'var(--font-size-sm)',
                             border: '1px solid rgba(212, 175, 55, 0.2)'
                           }}>
-                            {p.password || 'password123'}
+                            {p.password || 'not recorded'}
                           </code>
                           <button
                             onClick={() => {
                               setEditingUserId(p.id);
-                              setEditingUserPassword(p.password || 'password123');
+                              setEditingUserPassword(p.password || '');
                             }}
                             className="btn-secondary"
                             style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: 'var(--font-size-xs)' }}

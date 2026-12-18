@@ -13,6 +13,7 @@ import {
   Globe
 } from 'lucide-react';
 import { isUsingMock } from '../supabaseClient';
+import { toLocalDateStr } from '../payrollUtils';
 
 const localTranslations = {
   en: {
@@ -242,17 +243,17 @@ export default function SetupSettings({
   };
 
   const formatExcelDate = (serial) => {
-    if (!serial) return new Date().toISOString().split('T')[0];
+    if (!serial) return toLocalDateStr();
     if (typeof serial === 'string') {
       if (serial.includes('-') || serial.includes('/')) return serial;
     }
     try {
       const dateNum = Number(serial);
-      if (isNaN(dateNum)) return new Date().toISOString().split('T')[0];
+      if (isNaN(dateNum)) return toLocalDateStr();
       const date = new Date((dateNum - 25567) * 86400 * 1000);
       return date.toISOString().split('T')[0];
     } catch {
-      return new Date().toISOString().split('T')[0];
+      return toLocalDateStr();
     }
   };
 

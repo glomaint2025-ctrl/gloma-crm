@@ -7,6 +7,7 @@ import {
   metricsSummary,
   cleanMetrics
 } from '../eodReports';
+import { toLocalDateStr } from '../payrollUtils';
 
 const OTHER_CLIENT = '__other';
 
@@ -19,7 +20,7 @@ export default function DailyUpdates({
   onSaveUpdate, 
   onDeleteUpdate 
 }) {
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = toLocalDateStr();
 
   // Form states
   const [date, setDate] = useState(todayStr);
@@ -779,16 +780,6 @@ const styles = {
     marginTop: '10px',
     paddingTop: '6px',
     borderTop: '1px solid var(--border-subtle)'
-  },
-  deleteBtn: {
-    background: 'none',
-    border: 'none',
-    color: 'var(--color-text-muted)',
-    cursor: 'pointer',
-    fontSize: 'var(--font-size-xs)',
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '4px'
   },
   deleteBtn: {
     background: 'none',

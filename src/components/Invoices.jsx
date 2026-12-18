@@ -31,11 +31,12 @@ import {
   formatMoney,
   showsTotal
 } from '../invoiceUtils';
+import { toLocalDateStr } from '../payrollUtils';
 
 const SHEET_WIDTH = 794;
 const ONE_TIME_CLIENT = '__one_time';
-const todayISO = () => new Date().toISOString().substring(0, 10);
-const addDaysISO = (days) => new Date(Date.now() + days * 86400000).toISOString().substring(0, 10);
+const todayISO = () => toLocalDateStr();
+const addDaysISO = (days) => toLocalDateStr(new Date(Date.now() + days * 86400000));
 const blankItem = () => ({ description: '', details: '', qty: 1, unit_price: '' });
 
 const STATUS_COLORS = {

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Clock, Filter, Sun, Table2, CalendarDays, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { supabase, isUsingMock } from '../supabaseClient';
 import { formatMinutes, getHoliday } from '../workHours';
+import { toLocalDateStr } from '../payrollUtils';
 
 const localTranslations = {
   en: {
@@ -158,7 +159,7 @@ export default function WorkHours({
   for (let day = 1; day <= daysInMonth; day++) {
     const dateStr = `${calYear}-${pad2(calMonth + 1)}-${pad2(day)}`;
     const holiday = getHoliday(dateStr);
-    const isToday = new Date().toISOString().substring(0, 10) === dateStr;
+    const isToday = toLocalDateStr() === dateStr;
     const workedNames = holiday
       ? [...new Set(
           visibleLogs

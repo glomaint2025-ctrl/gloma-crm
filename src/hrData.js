@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from './supabaseClient';
+import { supabase, fetchAll } from './supabaseClient';
 import { resolveSettings } from './payrollUtils';
 
 // Loads everything the HR & Payroll screens share, once, and exposes a reload().
@@ -18,8 +18,8 @@ export function useHrData() {
     const [emp, sal, marks, runs, settings] = await Promise.all([
       supabase.from('employees').select('*'),
       supabase.from('employee_salaries').select('*'),
-      supabase.from('attendance_marks').select('*'),
-      supabase.from('payroll_runs').select('*'),
+      fetchAll('attendance_marks'),
+      fetchAll('payroll_runs'),
       supabase.from('payroll_settings').select('*')
     ]);
 

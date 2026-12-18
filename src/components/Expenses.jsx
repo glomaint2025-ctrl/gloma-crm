@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Paperclip, Trash2, FileText, AlertTriangle } from 'lucide-react';
-import { supabase, isUsingMock } from '../supabaseClient';
+import { supabase, isUsingMock, fetchAll } from '../supabaseClient';
 import { formatMoney } from '../invoiceUtils';
 import { currentMonthKey, shiftMonthKey, monthLabel, toLocalDateStr } from '../payrollUtils';
 
@@ -42,7 +42,7 @@ export default function Expenses({ currentUserProfile = {} }) {
   const [attachingId, setAttachingId] = useState('');
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from('expenses').select('*');
+    const { data, error } = await fetchAll('expenses');
     setLoadError(error ? error.message : '');
     setExpenses(data || []);
   }, []);

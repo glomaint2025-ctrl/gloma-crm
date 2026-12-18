@@ -8,6 +8,9 @@ const friendlyAuthError = (error) => {
   if (msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('network request failed')) {
     return 'Cannot reach the login server. Check your internet connection; if it keeps happening, tell the Developer.';
   }
+  if (msg.includes('did not respond') || msg.includes('abort') || msg.includes('timeout') || error?.status >= 500) {
+    return 'The login server is not responding. Try again in a minute; if it keeps happening, tell the Developer.';
+  }
   if (msg.includes('invalid login credentials') || msg.includes('invalid email or password')) {
     return 'Incorrect email or password.';
   }

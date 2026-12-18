@@ -11,6 +11,7 @@ import {
   FileCheck,
   Send
 } from 'lucide-react';
+import { toLocalDateStr } from '../payrollUtils';
 
 export default function DeliveredWork({ 
   deliveries = [], 
@@ -23,7 +24,7 @@ export default function DeliveredWork({
   const [isFormOpen, setIsFormOpen] = useState(false);
 
   // Form states
-  const [deliveryDate, setDeliveryDate] = useState(new Date().toISOString().split('T')[0]);
+  const [deliveryDate, setDeliveryDate] = useState(toLocalDateStr());
   const [taskId, setTaskId] = useState('');
   const [clientProject, setClientProject] = useState('');
   const [deliverableName, setDeliverableName] = useState('');
@@ -60,7 +61,7 @@ export default function DeliveredWork({
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!deliverableName.trim() || !finalDriveLink.trim()) {
@@ -82,7 +83,9 @@ export default function DeliveredWork({
       notes
     };
 
-    onSaveDelivery(deliveryObj);
+    // Keep what was typed if the save failed (the reason has already been shown).
+    const result = await onSaveDelivery(deliveryObj);
+    if (result?.success === false) return;
 
     // Reset Form
     setTaskId('');
